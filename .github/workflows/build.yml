@@ -1,0 +1,48 @@
+name: Crea MioSynth2
+
+on:
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scarica JUCE
+        run: |
+          rm -rf thirdparty/juce
+          git init -q thirdparty/juce
+          git -C thirdparty/juce fetch -q --depth 1 https://github.com/juce-framework/JUCE.git 29396c22c93392d6738e021b83196283d6e4d850
+          git -C thirdparty/juce checkout -q FETCH_HEAD
+
+      - name: Scompatta export.zip
+        run: |
+          unzip -q export.zip -d unzipped
+          SRC=$(find unzipped -name rnbo_source.cpp -not -path '*__MACOSX*' | head -n 1)
+          if [ -z "$SRC" ]; then echo "rnbo_source.cpp non trovato nello zip"; exit 1; fi
+          DIR=$(dirname "$SRC")
+          if [ ! -d "$DIR/rnbo" ]; then echo "Nello zip manca la cartella rnbo"; exit 1; fi
+          mkdir -p export
+          cp -R "$DIR"/. export/
+
+      - name: Dai il nome MioSynth2
+        run: |
+          sed -i '' 's/"RNBO Plugin"/"MioSynth2"/; s/"Rnb0"/"MSy2"/' Plugin.cmake
+          grep -q '"MioSynth2"' Plugin.cmake
+
+      - name: Compila
+        run: |
+          cmake -S . -B build -DRNBO_EDITOR_MODE=NATIVE -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target RNBOAudioPlugin_VST3 -j 4
+
+      - name: Prepara il plugin
+        run: |
+          PLUGIN="build/RNBOAudioPlugin_artefacts/Release/VST3/MioSynth2.vst3"
+          codesign --force --deep -s - "$PLUGIN"
+          ditto -c -k --keepParent "$PLUGIN" MioSynth2-Mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MioSynth2-Mac
+          path: MioSynth2-Mac.zip
